@@ -164,3 +164,12 @@ LAN 侧 profile/state 响应**不含设备中文名**：网关 Web UI 对未命�
 - APK 类字段复核（`com.dnake.bean.db`）：小狄层级为 房屋（HouseBean）→ Floor（`floorUid/floorName`）→ Zone（`zoneUid/zoneName/floorUid`），`DeviceBean` 以 `zoneUid` 归属房间；无单独的 listZone/listFloor 端点，房间清单在 `smarthome/app/house/v1/houseInfo{houseId}` 的响应（HouseInfo：`floorList[].zoneList` + 顶层 `zoneList`）中，本集成两处都收。
 - 实现：`cloud.py` 新增 `build_zone_index/build_device_rooms/find_area_name` 与 `fetch_names_and_rooms`（houseInfo 拉取失败只降级为空房间映射，不影响中文名）；协调器同步 `cloud_rooms` 后，在平台实体登记完成时按房间建区域（`AreaRegistry.async_get_or_create`，已有同名或以「 房间名」结尾的带前缀区域复用）并给实体写 `area_id`（云端房间为准；无房间的实体如场景保持原区域）。诊断新增 `cloud_rooms_synced/cloud_areas_updated` 计数（不带房间名）。
 - 本机验收（2026-12-10）：云端同步设备名 57、房间 57，实体按小狄 Zone 落位到对应区域（此前手工区域中归属与小狄不一致的实体被云端划分纠正）；重启后日志干净，实体数不变。
+
+## 18. 空调关机参数复验（2026-12-10，dev35-ch3，用户在场选定仅关机参数）
+
+- 只读盘点补充：1537 空调面板（productId 17408）`airMode` 可写 `[3,4,7]`（无 8，与 1536 不同）、`windSpeed [1,2,3,5]`；新风 1793 报告多出 `ptcHeat/freshMode/freshLoop` 三字段（profile 未列可写、集成未使用），地暖 2048 设温范围 16–35℃；dev35-ch1 的 `reportsProfiles` 为空。
+- 关机复验（初始 `powerOn=0, airMode=3, temp=2500, windSpeed=1, airSwing=0, airLoop=0`，全程保持关机）：`temp 2400`、`windSpeed 2/5`、`airMode 4/7/8` 均受理且回读一致；`windSpeed 0`、`airMode 2`、`temp 3100`（超 profile 上限 3000）均被网关拒绝（errno 103，不钳制），状态不变——网关按 profile 校验写入。
+- 新结论：`airSwing=1`、`airLoop=1` 同样被拒——二字段不在该 productId 的 profile 可写列表内（只读报告）。Web UI 通用列表（模式热1/冷2、风速 0/1/2、风向 0–3）与本机型 profile 不符、不可套用。现有集成未暴露摆风/循环，无代码影响。
+- 复原：逐项写回初始值后终读与初始快照完全一致（含室温未漂移）。
+- 顺修：空调面板/Modbus 端点 profile 为空时的风速档位回退由 `[1,2,3]` 改为实测 `[1,2,3,5]`（climate.py）。
+- 仍未验：开机后 `airMode {3,4,7,8}` 语义与 `windSpeed=5` 语义、1537/2048/1792/1793 三类方言写入受理（须另选设备与时机）。

@@ -55,7 +55,8 @@ class DnakeAirCondition(DnakeEntity, ClimateEntity):
         self._min_temp, self._max_temp = _temp_limits(profile)
         modes = (profile.reports_profiles or {}).get("airMode") or AIR_MODE_RAW_VALUES
         self._raw_modes = [m for m in AIR_MODE_RAW_VALUES if m in modes] or list(AIR_MODE_RAW_VALUES)
-        speeds = (profile.reports_profiles or {}).get("windSpeed") or [1, 2, 3]
+        # 个别端点 profile 为空（实测 dev35-ch1），回退为本机型实测档位 [1,2,3,5]
+        speeds = (profile.reports_profiles or {}).get("windSpeed") or [1, 2, 3, 5]
         self._fan_modes = [str(int(s)) for s in speeds]
 
     @property
