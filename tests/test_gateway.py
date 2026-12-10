@@ -139,6 +139,14 @@ class TestGatewayClient(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(GatewayError):
             await client.turn_on(23, 1)
 
+    async def test_ctrl_scene_payload(self):
+        client, session = make_client([(200, IOT_INFO), (200, {"result": "ok"})])
+        await client.get_iot_info()
+        await client.ctrl_scene(3)
+        data = session.sent[1][2]["json"]["data"]
+        self.assertEqual(data["action"], "ctrlScene")
+        self.assertEqual(data["sceneNo"], 3)
+
     async def test_wait_for_state_until_cache_flips(self):
         # 网关缓存滞后：前两次回读仍为旧值 1，第三次翻到期望 0
         stale = (200, {"result": "ok", "reports": {"state": 1}})

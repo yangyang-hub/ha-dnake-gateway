@@ -17,6 +17,7 @@ PLATFORMS: list[Platform] = [
     Platform.SWITCH,
     Platform.SENSOR,
     Platform.BINARY_SENSOR,
+    Platform.SCENE,
 ]
 
 DEFAULT_PORT = 8080
