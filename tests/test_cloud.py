@@ -34,6 +34,9 @@ _cloud = _load("dnake.cloud", "cloud.py")
 
 EndpointProfile = _gateway.EndpointProfile
 build_device_names = _cloud.build_device_names
+build_device_rooms = _cloud.build_device_rooms
+build_zone_index = _cloud.build_zone_index
+find_area_name = _cloud.find_area_name
 DnakeCloudClient = _cloud.DnakeCloudClient
 CloudAuthError = _cloud.CloudAuthError
 aes_encrypt = _cloud.aes_encrypt
@@ -121,6 +124,57 @@ class TestNameMapping(unittest.TestCase):
         self.assertEqual(names, {(9, 2): "玄关示例灯"})
 
 
+class TestRoomMapping(unittest.TestCase):
+    def test_build_zone_index_nested_and_top(self):
+        house_info = {
+            "zoneList": [{"zoneUid": "z-t-desk", "zoneName": "书房", "floorUid": "f1"}],
+            "floorList": [
+                {
+                    "floorUid": "f1",
+                    "floorName": "一楼",
+                    "zoneList": [
+                        {"zoneUid": "z1", "zoneName": "客厅"},
+                        {"zoneUid": "z2", "zoneName": "主卫"},
+                    ],
+                },
+                {
+                    "floorUid": "f2",
+                    "floorName": "二楼",
+                    "zoneList": [{"zoneUid": "z3", "zoneName": "主卫"}],
+                },
+            ],
+        }
+        zones = build_zone_index(house_info)
+        self.assertEqual(zones["z-t-desk"], "书房")
+        self.assertEqual(zones["z1"], "客厅")
+        # 同名房间跨楼层需楼层名区分
+        self.assertEqual(zones["z2"], "一楼 主卫")
+        self.assertEqual(zones["z3"], "二楼 主卫")
+
+    def test_build_zone_index_empty_inputs(self):
+        self.assertEqual(build_zone_index(None), {})
+        self.assertEqual(build_zone_index({}), {})
+        self.assertEqual(build_zone_index({"floorList": [{"floorUid": "f1"}]}), {})
+
+    def test_build_device_rooms(self):
+        profiles = {(30, 3): profile(30, 3, 256), (23, 1): profile(23, 1, 256)}
+        devices = [
+            {"devName": "过道灯", "zoneUid": "z1",
+             "gatewayDeviceInfo": {"devNo": 30, "devCh": 3}},
+            {"devName": "无房间灯", "gatewayDeviceInfo": {"devNo": 23, "devCh": 1}},
+        ]
+        rooms = build_device_rooms(devices, profiles, {"z1": "主卫"})
+        self.assertEqual(rooms, {(30, 3): "主卫"})
+        self.assertEqual(build_device_rooms(devices, profiles, {}), {})
+
+    def test_find_area_name(self):
+        existing = ["示例房屋 客厅", "主卧", "示例房屋 主卫"]
+        self.assertEqual(find_area_name("主卧", existing), "主卧")
+        self.assertEqual(find_area_name("客厅", existing), "示例房屋 客厅")
+        self.assertEqual(find_area_name("主卫", existing), "示例房屋 主卫")
+        self.assertIsNone(find_area_name("厨房", existing))
+
+
 class TestCloudClient(unittest.IsolatedAsyncioTestCase):
     async def test_login_form_and_call_cipher(self):
         session = FakeSession([
@@ -129,6 +183,7 @@ class TestCloudClient(unittest.IsolatedAsyncioTestCase):
             {"code": "200", "msg": "ok", "data": [
                 {"devName": "过道灯", "gatewayDeviceInfo": {"devNo": 30, "devCh": 3}}
             ]},
+            {"code": "200", "msg": "ok", "data": {}},
         ])
         client = DnakeCloudClient(session)
         profiles = {(30, 3): profile(30, 3, 256)}
@@ -145,6 +200,47 @@ class TestCloudClient(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(aes_decrypt(call_kw["json"]["cipher"]), {"houseId": 42})
         self.assertEqual(call_kw["headers"]["Authorization"], "Bearer tok123")
         self.assertEqual(call_kw["headers"]["appOrigin"], "dnake")
+
+    async def test_fetch_names_and_rooms(self):
+        session = FakeSession([
+            {"access_token": "tok123", "token_type": "Bearer"},
+            {"code": "200", "msg": "ok", "data": [{"houseId": 42}]},
+            {"code": "200", "msg": "ok", "data": [
+                {"devName": "镜柜灯", "zoneUid": "z-main-bath",
+                 "gatewayDeviceInfo": {"devNo": 32, "devCh": 1}},
+            ]},
+            {"code": "200", "msg": "ok", "data": {
+                "floorList": [
+                    {"floorUid": "f1", "floorName": "一楼", "zoneList": [
+                        {"zoneUid": "z-main-bath", "zoneName": "主卫"},
+                    ]},
+                ],
+                "zoneList": [],
+            }},
+        ])
+        client = DnakeCloudClient(session)
+        profiles = {(32, 1): profile(32, 1, 256)}
+        names, rooms = await client.fetch_names_and_rooms("u", "pw", profiles)
+        self.assertEqual(names, {(32, 1): "镜柜灯"})
+        self.assertEqual(rooms, {(32, 1): "主卫"})
+        _url, house_kw = session.sent[3]
+        self.assertEqual(aes_decrypt(house_kw["json"]["cipher"]), {"houseId": 42})
+
+    async def test_house_info_failure_keeps_names(self):
+        session = FakeSession([
+            {"access_token": "tok123", "token_type": "Bearer"},
+            {"code": "200", "msg": "ok", "data": [{"houseId": 42}]},
+            {"code": "200", "msg": "ok", "data": [
+                {"devName": "镜柜灯", "zoneUid": "z1",
+                 "gatewayDeviceInfo": {"devNo": 32, "devCh": 1}},
+            ]},
+            {"code": "500", "msg": "boom"},
+        ])
+        client = DnakeCloudClient(session)
+        profiles = {(32, 1): profile(32, 1, 256)}
+        names, rooms = await client.fetch_names_and_rooms("u", "pw", profiles)
+        self.assertEqual(names, {(32, 1): "镜柜灯"})
+        self.assertEqual(rooms, {})
 
     async def test_login_rejected(self):
         session = FakeSession([{"code": "401", "msg": "invalid"}])

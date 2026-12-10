@@ -1,7 +1,7 @@
 {
   "domain": "dnake",
   "name": "DNake LAN Gateway",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "codeowners": ["@yangyang-hub"],
   "documentation": "https://github.com/yangyang-hub/ha-dnake-gateway",
   "issue_tracker": "https://github.com/yangyang-hub/ha-dnake-gateway/issues",

@@ -2,15 +2,21 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import timedelta
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.area_registry import async_get as async_get_area_registry
+from homeassistant.helpers.entity_registry import (
+    async_entries_for_config_entry,
+    async_get as async_get_entity_registry,
+)
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .cloud import CloudError, DnakeCloudClient
+from .cloud import CloudError, DnakeCloudClient, find_area_name
 from .const import (
     CONF_CLOUD_PASSWORD,
     CONF_CLOUD_USERNAME,
@@ -24,6 +30,9 @@ from .gateway import EndpointProfile, GatewayAuthError, GatewayClient, GatewayEr
 _LOGGER = logging.getLogger(__name__)
 
 StateMap = dict[tuple[int, int], dict]
+
+# 实体 unique_id 形如 dnake_<种类>_<devNo>_<devCh>，末两段数字即端点键
+_UNIQUE_ID_RE = re.compile(r"^dnake_.+_(\d+)_(\d+)$")
 
 
 class DnakeCoordinator(DataUpdateCoordinator[StateMap]):
@@ -49,6 +58,8 @@ class DnakeCoordinator(DataUpdateCoordinator[StateMap]):
         self.scenes: list[dict] = []
         self.gateway_device_id: str | None = None
         self.cloud_names: dict[tuple[int, int], str] = {}
+        self.cloud_rooms: dict[tuple[int, int], str] = {}
+        self.cloud_areas_updated = 0
         self.cloud_error: str | None = None
 
     @property
@@ -72,20 +83,69 @@ class DnakeCoordinator(DataUpdateCoordinator[StateMap]):
         await self._async_sync_cloud_names()
 
     async def _async_sync_cloud_names(self) -> None:
-        """可选：用小狄云账号同步中文设备名。失败只降级为编号名，不阻塞 LAN 实体。"""
+        """可选：用小狄云账号同步中文设备名与房间划分。
+
+        失败只降级为编号名/不建区域，不阻塞 LAN 实体。
+        """
         creds = self.cloud_credentials
         if not creds:
             return
         client = DnakeCloudClient(async_get_clientsession(self.hass))
         try:
-            self.cloud_names = await client.fetch_device_names(
+            self.cloud_names, self.cloud_rooms = await client.fetch_names_and_rooms(
                 creds[0], creds[1], self.profiles
             )
             self.cloud_error = None
         except CloudError as err:
             self.cloud_names = {}
+            self.cloud_rooms = {}
             self.cloud_error = str(err)
             _LOGGER.warning("cloud name sync failed (fallback to local names): %s", err)
+
+    def sync_cloud_areas(self) -> int:
+        """按云端房间划分创建区域并归类本条目实体（在平台实体登记后调用）。
+
+        已有同名或同后缀（带房屋名前缀）的区域直接复用；云端房间为准，未同步到
+        房间的实体保持原区域。失败只告警不阻塞集成运行，计数可从诊断查看。
+        """
+        if not self.cloud_rooms:
+            return 0
+        try:
+            area_reg = async_get_area_registry(self.hass)
+            ent_reg = async_get_entity_registry(self.hass)
+            existing = {a.name: a for a in area_reg.async_list_areas()}
+            area_id_by_room: dict[str, str] = {}
+            changed = 0
+            for entry in async_entries_for_config_entry(ent_reg, self.entry.entry_id):
+                match = _UNIQUE_ID_RE.match(entry.unique_id or "")
+                if not match:
+                    continue
+                room = self.cloud_rooms.get((int(match.group(1)), int(match.group(2))))
+                if not room:
+                    continue
+                area_id = area_id_by_room.get(room)
+                if area_id is None:
+                    matched = find_area_name(room, existing)
+                    area = (
+                        existing[matched]
+                        if matched
+                        else area_reg.async_get_or_create(room)
+                    )
+                    existing[area.name] = area
+                    area_id = area.id
+                    area_id_by_room[room] = area_id
+                if entry.area_id != area_id:
+                    ent_reg.async_update_entity(entry.entity_id, area_id=area_id)
+                    changed += 1
+            self.cloud_areas_updated = changed
+            if changed:
+                _LOGGER.info(
+                    "cloud rooms synced: %d entities assigned to areas", changed
+                )
+            return changed
+        except Exception as err:  # noqa: BLE001 - 区域同步是增强项，失败不得拖垮集成
+            _LOGGER.warning("cloud area sync failed: %s", err)
+            return 0
 
     async def _async_update_data(self) -> StateMap:
         try:

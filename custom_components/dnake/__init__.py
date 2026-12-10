@@ -41,6 +41,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator.gateway_device_id = gateway_device.id
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # 平台实体已登记：按小狄房间同步创建区域并归类（无云房间时为空操作）
+    coordinator.sync_cloud_areas()
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True
 

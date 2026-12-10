@@ -157,3 +157,9 @@ LAN 侧 profile/state 响应**不含设备中文名**：网关 Web UI 对未命�
 - 链路：小爱语音（经米家手动控制的语音训练）或米家手动控制点击 → 中枢产生命名虚拟事件 → 官方集成经中枢本地通道把事件推到 HA，事件实体的属性 `事件名称` 即事件名字符串（状态值为触发时间戳，故同名事件重复触发也产生状态变化、不哑火）→ HA 自动化按事件名分发执行本集成实体的动作。
 - 自动化触发写法：`platform: state` 监听事件实体 + 模板条件 `state_attr(实体, '事件名称') == '<事件名>'`；实测 HA 内侧事件到达至动作落地约 0.3s，米家侧点击/语音到事件到 HA 为秒级。反向复位可选用该通知实体发送任意事件名（本链路不需要复位也能重复触发）。
 - 一例负载故障定性：某一路灯经语音链路与网关直连均出现“实物短亮后自灭/不亮、但 HA 与网关缓存显示开”（同面板其他路灯正常）。开关模块回报的是继电器状态、无法感知负载真亮灭，判定为该路灯具/通道硬件问题，与语音链路和本集成无关，软件不可修复，须查灯具与接线。
+
+## 17. 云端房间（Zone）同步与区域创建（2026-12-10 已实现并验证）
+
+- APK 类字段复核（`com.dnake.bean.db`）：小狄层级为 房屋（HouseBean）→ Floor（`floorUid/floorName`）→ Zone（`zoneUid/zoneName/floorUid`），`DeviceBean` 以 `zoneUid` 归属房间；无单独的 listZone/listFloor 端点，房间清单在 `smarthome/app/house/v1/houseInfo{houseId}` 的响应（HouseInfo：`floorList[].zoneList` + 顶层 `zoneList`）中，本集成两处都收。
+- 实现：`cloud.py` 新增 `build_zone_index/build_device_rooms/find_area_name` 与 `fetch_names_and_rooms`（houseInfo 拉取失败只降级为空房间映射，不影响中文名）；协调器同步 `cloud_rooms` 后，在平台实体登记完成时按房间建区域（`AreaRegistry.async_get_or_create`，已有同名或以「 房间名」结尾的带前缀区域复用）并给实体写 `area_id`（云端房间为准；无房间的实体如场景保持原区域）。诊断新增 `cloud_rooms_synced/cloud_areas_updated` 计数（不带房间名）。
+- 本机验收（2026-12-10）：云端同步设备名 57、房间 57，实体按小狄 Zone 落位到对应区域（此前手工区域中归属与小狄不一致的实体被云端划分纠正）；重启后日志干净，实体数不变。

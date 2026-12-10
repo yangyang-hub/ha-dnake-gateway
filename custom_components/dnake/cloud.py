@@ -52,15 +52,9 @@ def _norm_ieee(value: str | None) -> str:
     return re.sub(r"[^0-9a-f]", "", str(value or "").lower())
 
 
-def build_device_names(
-    cloud_devices: list[dict],
+def _ieee_groups(
     profiles: dict[tuple[int, int], EndpointProfile],
-) -> tuple[dict[tuple[int, int], str], list[dict]]:
-    """把云端逻辑设备（DeviceBean）按多种键映射到 LAN 端点 (devNo, devCh)。
-
-    优先级：gatewayDeviceInfo.devNo/devCh > extraJson.devNo/devCh > ieeeAddr + devUid 尾号通道。
-    返回 (names, unmatched_cloud_devices)。
-    """
+) -> dict[str, list[EndpointProfile]]:
     by_ieee: dict[str, list[EndpointProfile]] = {}
     for p in profiles.values():
         key = _norm_ieee(getattr(p, "ieee_addr", ""))
@@ -68,53 +62,158 @@ def build_device_names(
             by_ieee.setdefault(key, []).append(p)
     for group in by_ieee.values():
         group.sort(key=lambda p: p.dev_ch)
+    return by_ieee
 
+
+def _endpoint_for_device(
+    dev: dict,
+    by_ieee: dict[str, list[EndpointProfile]],
+) -> tuple[int, int] | None:
+    """云端逻辑设备（DeviceBean）-> LAN 端点键。
+
+    优先级：gatewayDeviceInfo.devNo/devCh > extraJson.devNo/devCh > ieeeAddr + devUid 尾号通道。
+    """
+    target: tuple[int, int] | None = None
+
+    gdi = dev.get("gatewayDeviceInfo") or {}
+    if isinstance(gdi, dict) and gdi.get("devNo") is not None:
+        try:
+            target = (int(gdi["devNo"]), int(gdi.get("devCh", 1)))
+        except (TypeError, ValueError):
+            target = None
+
+    if target is None:
+        extra = dev.get("extraJson")
+        if isinstance(extra, str) and extra.strip().startswith("{"):
+            try:
+                parsed = json.loads(extra)
+            except json.JSONDecodeError:
+                parsed = {}
+            if isinstance(parsed, dict) and parsed.get("devNo") is not None:
+                try:
+                    target = (int(parsed["devNo"]), int(parsed.get("devCh", 1)))
+                except (TypeError, ValueError):
+                    target = None
+
+    if target is None:
+        group = by_ieee.get(_norm_ieee(dev.get("ieeeAddr")), [])
+        if group:
+            suffix = re.search(r"(\d+)\s*$", str(dev.get("devUid") or ""))
+            if suffix:
+                wanted_ch = int(suffix.group(1))
+                for p in group:
+                    if p.dev_ch == wanted_ch:
+                        target = p.key
+                        break
+            if target is None and len(group) == 1:
+                target = group[0].key
+    return target
+
+
+def build_device_names(
+    cloud_devices: list[dict],
+    profiles: dict[tuple[int, int], EndpointProfile],
+) -> tuple[dict[tuple[int, int], str], list[dict]]:
+    """把云端逻辑设备映射到 LAN 端点并取中文名。返回 (names, unmatched_cloud_devices)。"""
+    by_ieee = _ieee_groups(profiles)
     names: dict[tuple[int, int], str] = {}
     unmatched: list[dict] = []
     for dev in cloud_devices:
         name = str(dev.get("devName") or "").strip()
         if not name:
             continue
-        target: tuple[int, int] | None = None
-
-        gdi = dev.get("gatewayDeviceInfo") or {}
-        if isinstance(gdi, dict) and gdi.get("devNo") is not None:
-            try:
-                target = (int(gdi["devNo"]), int(gdi.get("devCh", 1)))
-            except (TypeError, ValueError):
-                target = None
-
-        if target is None:
-            extra = dev.get("extraJson")
-            if isinstance(extra, str) and extra.strip().startswith("{"):
-                try:
-                    parsed = json.loads(extra)
-                except json.JSONDecodeError:
-                    parsed = {}
-                if isinstance(parsed, dict) and parsed.get("devNo") is not None:
-                    try:
-                        target = (int(parsed["devNo"]), int(parsed.get("devCh", 1)))
-                    except (TypeError, ValueError):
-                        target = None
-
-        if target is None:
-            group = by_ieee.get(_norm_ieee(dev.get("ieeeAddr")), [])
-            if group:
-                suffix = re.search(r"(\d+)\s*$", str(dev.get("devUid") or ""))
-                if suffix:
-                    wanted_ch = int(suffix.group(1))
-                    for p in group:
-                        if p.dev_ch == wanted_ch:
-                            target = p.key
-                            break
-                if target is None and len(group) == 1:
-                    target = group[0].key
-
+        target = _endpoint_for_device(dev, by_ieee)
         if target is not None and target in profiles and target not in names:
             names[target] = name
         else:
             unmatched.append(dev)
     return names, unmatched
+
+
+def build_zone_index(house_info: object) -> dict[str, str]:
+    """houseInfo 响应 -> {zoneUid: 区域显示名}。
+
+    小狄层级为 房屋 -> Floor（楼层，floorName） -> Zone（房间，zoneName），
+    DeviceBean 以 zoneUid 归属房间。zoneList 可能在顶层，也可能嵌套在每层
+    floorList[].zoneList 里，两处都收。同一房间名跨楼层时用「楼层名 房间名」区分。
+    """
+    if not isinstance(house_info, dict):
+        return {}
+    for key in ("houseInfo", "data"):
+        nested = house_info.get(key)
+        if isinstance(nested, dict) and ("floorList" in nested or "zoneList" in nested):
+            house_info = nested
+            break
+
+    floor_names: dict[str, str] = {}
+    zones: dict[str, tuple[str, str]] = {}
+
+    def add_zone(zone: object, floor_uid: str = "") -> None:
+        if not isinstance(zone, dict):
+            return
+        uid = str(zone.get("zoneUid") or "").strip()
+        name = str(zone.get("zoneName") or "").strip()
+        if uid and name and uid not in zones:
+            zones[uid] = (name, str(zone.get("floorUid") or floor_uid or ""))
+
+    for floor in house_info.get("floorList") or []:
+        if not isinstance(floor, dict):
+            continue
+        floor_uid = str(floor.get("floorUid") or "")
+        floor_name = str(floor.get("floorName") or "").strip()
+        if floor_uid and floor_name:
+            floor_names[floor_uid] = floor_name
+        for zone in floor.get("zoneList") or []:
+            add_zone(zone, floor_uid)
+    for zone in house_info.get("zoneList") or []:
+        add_zone(zone)
+
+    floors_by_name: dict[str, set[str]] = {}
+    for name, floor_uid in zones.values():
+        floors_by_name.setdefault(name, set()).add(floor_uid)
+    return {
+        uid: (
+            f"{floor_names[fuid]} {name}"
+            if len(floors_by_name[name]) > 1 and floor_names.get(fuid)
+            else name
+        )
+        for uid, (name, fuid) in zones.items()
+    }
+
+
+def build_device_rooms(
+    cloud_devices: list[dict],
+    profiles: dict[tuple[int, int], EndpointProfile],
+    zones_by_uid: dict[str, str],
+) -> dict[tuple[int, int], str]:
+    """按 DeviceBean.zoneUid 把设备映射到房间名（端点映射策略同设备名）。"""
+    if not zones_by_uid:
+        return {}
+    by_ieee = _ieee_groups(profiles)
+    rooms: dict[tuple[int, int], str] = {}
+    for dev in cloud_devices:
+        room = zones_by_uid.get(str(dev.get("zoneUid") or "").strip())
+        if not room:
+            continue
+        target = _endpoint_for_device(dev, by_ieee)
+        if target is not None and target in profiles and target not in rooms:
+            rooms[target] = room
+    return rooms
+
+
+def find_area_name(room_name: str, existing_names) -> str | None:
+    """在已有区域名中找与云端房间名匹配者。
+
+    精确同名优先；其次匹配以「 房间名」结尾的带前缀区域名（如用户按房屋名前缀
+    建的区域），多命中取最短名。无匹配返回 None（由调用方创建新区域）。
+    """
+    names = list(existing_names)
+    if room_name in names:
+        return room_name
+    suffix = [n for n in names if n.endswith(" " + room_name)]
+    if not suffix:
+        return None
+    return sorted(suffix, key=lambda n: (len(n), n))[0]
 
 
 class DnakeCloudClient:
@@ -192,14 +291,26 @@ class DnakeCloudClient:
                     continue
         return ids
 
-    async def fetch_device_names(
+    async def fetch_house_info(self, house_id: int) -> dict:
+        """房屋详情（HouseInfo：floorList/zoneList），失败抛 CloudError 由调用方降级。"""
+        data = await self._call(
+            "smarthome/app/house/v1/houseInfo", {"houseId": house_id}
+        )
+        return data if isinstance(data, dict) else {}
+
+    async def fetch_names_and_rooms(
         self,
         username: str,
         password: str,
         profiles: dict[tuple[int, int], EndpointProfile],
-    ) -> dict[tuple[int, int], str]:
+    ) -> tuple[dict[tuple[int, int], str], dict[tuple[int, int], str]]:
+        """同步设备中文名与房间划分（DeviceBean.zoneUid -> Zone）。
+
+        房间拉取失败只降级为空映射，不影响已同步的中文名。
+        """
         await self.login(username, password)
         names: dict[tuple[int, int], str] = {}
+        rooms: dict[tuple[int, int], str] = {}
         for house_id in await self.fetch_house_ids():
             data = await self._call(
                 "smarthome/app/device/v1/listDevice", {"houseId": house_id}
@@ -214,6 +325,23 @@ class DnakeCloudClient:
                     len(unmatched), len(devices), house_id,
                 )
             if names:
+                try:
+                    zones = build_zone_index(await self.fetch_house_info(house_id))
+                    rooms = build_device_rooms(devices, profiles, zones)
+                except CloudError as err:
+                    _LOGGER.warning("cloud room sync failed (names kept): %s", err)
                 break
-        _LOGGER.info("cloud device names synced: %d", len(names))
+        _LOGGER.info(
+            "cloud device names synced: %d, rooms synced: %d", len(names), len(rooms)
+        )
+        return names, rooms
+
+    async def fetch_device_names(
+        self,
+        username: str,
+        password: str,
+        profiles: dict[tuple[int, int], EndpointProfile],
+    ) -> dict[tuple[int, int], str]:
+        """兼容旧调用：只取中文名。"""
+        names, _rooms = await self.fetch_names_and_rooms(username, password, profiles)
         return names

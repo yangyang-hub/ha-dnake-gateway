@@ -53,6 +53,8 @@ async def async_get_config_entry_diagnostics(
         "scene_nos": [s.get("sceneNo") for s in coordinator.scenes],
         "cloud_configured": coordinator.cloud_credentials is not None,
         "cloud_names_synced": len(coordinator.cloud_names),
+        "cloud_rooms_synced": len(coordinator.cloud_rooms),
+        "cloud_areas_updated": coordinator.cloud_areas_updated,
         "cloud_error": coordinator.cloud_error,
         "unsupported_endpoints": unsupported,
     }
