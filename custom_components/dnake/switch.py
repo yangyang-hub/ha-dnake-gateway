@@ -6,13 +6,11 @@ import logging
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN, SWITCH_TYPES
 from .coordinator import DnakeCoordinator
 from .entity import DnakeEntity
-from .gateway import GatewayError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,15 +32,13 @@ class DnakeSwitch(DnakeEntity, SwitchEntity):
         await self._async_ctrl(False)
 
     async def _async_ctrl(self, on: bool) -> None:
-        p = self._profile
-        try:
-            if on:
-                await self.coordinator.client.turn_on(p.dev_no, p.dev_ch)
-            else:
-                await self.coordinator.client.turn_off(p.dev_no, p.dev_ch)
-        except GatewayError as err:
-            raise HomeAssistantError(f"开关控制失败: {err}") from err
-        await self.coordinator.async_request_refresh()
+        expected = 1 if on else 0
+
+        def _matches(reports: dict) -> bool:
+            raw = reports.get("state", reports.get("powerOn"))
+            return raw is not None and int(raw) == expected
+
+        await self._async_ctrl_onoff(on, "开关", _matches)
 
 
 async def async_setup_entry(

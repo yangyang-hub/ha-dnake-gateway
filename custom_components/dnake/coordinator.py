@@ -98,6 +98,14 @@ class DnakeCoordinator(DataUpdateCoordinator[StateMap]):
     def state_of(self, dev_no: int, dev_ch: int) -> dict:
         return (self.data or {}).get((dev_no, dev_ch), {})
 
+    def apply_reports(self, key: tuple[int, int], reports: dict) -> None:
+        """把单端点确认回读合并进协调器数据并立即推送（界面不等下一轮全量轮询）。"""
+        data: StateMap = {k: dict(v) for k, v in (self.data or {}).items()}
+        merged = dict(data.get(key) or {})
+        merged.update(reports)
+        data[key] = merged
+        self.async_set_updated_data(data)
+
     def endpoint_name(self, profile: EndpointProfile) -> str:
         cloud_name = self.cloud_names.get(profile.key)
         if cloud_name:

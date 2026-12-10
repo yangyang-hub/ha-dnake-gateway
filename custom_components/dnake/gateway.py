@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import time
 import uuid
 from dataclasses import dataclass, field
 
@@ -192,6 +193,35 @@ class GatewayClient:
         )
         self._require_ok(resp, "readDev(single)")
         return dict(resp.get("reports") or {})
+
+    async def wait_for_state(
+        self,
+        dev_no: int,
+        dev_ch: int,
+        dev_type: int,
+        predicate,
+        timeout: float = 15.0,
+        interval: float = 1.0,
+    ) -> dict | None:
+        """控制后轮询单端点回读，直到 predicate(reports) 为真或超时（返回 None）。
+
+        网关 reports 是子设备上报后才更新的缓存：继电器已动作但缓存仍为旧值时
+        立即全量刷新会把界面翻回旧状态，故控制方应等缓存翻转后再刷新。
+        """
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                reports = await self.read_single_state(dev_no, dev_ch, dev_type)
+                if predicate(reports):
+                    return reports
+            except GatewayAuthError:
+                raise
+            except GatewayError:
+                pass  # 瞬时失败继续等，超时后由上层走全量刷新兜底
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
+            await asyncio.sleep(min(interval, remaining))
 
     # ---- 控制（网关原生字段直填方言）------------------------------------
     async def ctrl_dev(self, dev_no: int, dev_ch: int, **fields) -> None:

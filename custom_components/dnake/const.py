@@ -24,6 +24,10 @@ MIN_SCAN_INTERVAL = 5
 MAX_SCAN_INTERVAL = 300
 REQUEST_TIMEOUT = 15
 
+# 控制后等待网关 reports 缓存翻转的回读确认（实测滞后可达数秒）
+CTRL_CONFIRM_TIMEOUT = 15.0
+CTRL_CONFIRM_INTERVAL = 1.0
+
 # devType -> 中文类型名（实体命名兜底用，LAN 协议本身不带设备名）
 TYPE_LABELS: dict[int, str] = {
     0x0100: "灯光",

@@ -139,6 +139,27 @@ class TestGatewayClient(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(GatewayError):
             await client.turn_on(23, 1)
 
+    async def test_wait_for_state_until_cache_flips(self):
+        # 网关缓存滞后：前两次回读仍为旧值 1，第三次翻到期望 0
+        stale = (200, {"result": "ok", "reports": {"state": 1}})
+        fresh = (200, {"result": "ok", "reports": {"state": 0}})
+        client, session = make_client([(200, IOT_INFO), stale, stale, fresh])
+        await client.get_iot_info()
+        reports = await client.wait_for_state(
+            23, 1, 256, lambda r: r.get("state") == 0, timeout=5, interval=0
+        )
+        self.assertEqual(reports, {"state": 0})
+        self.assertEqual(len(session.sent), 4)  # iot.info + 3 次单点回读
+
+    async def test_wait_for_state_timeout_returns_none(self):
+        stale = (200, {"result": "ok", "reports": {"state": 1}})
+        client, _ = make_client([(200, IOT_INFO), stale])
+        await client.get_iot_info()
+        reports = await client.wait_for_state(
+            23, 1, 256, lambda r: r.get("state") == 0, timeout=0, interval=0
+        )
+        self.assertIsNone(reports)
+
     async def test_auth_error(self):
         client, _ = make_client([(401, {})])
         with self.assertRaises(GatewayAuthError):
