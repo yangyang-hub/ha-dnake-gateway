@@ -70,7 +70,8 @@ HACS 上架不在本仓库维护范围内。
 
 - 空调 `airMode` 原始值 `{3,4,7,8}` 的语义（制冷/制热/送风/除湿）待开机定标，
   当前透传为 `mode_<raw>` 预设模式；`windSpeed=5` 档位语义同样待定标。
-- Phase 2 未包含：安防区/人体类 `binary_sensor`、`scene` 平台、门锁（不做远程开锁）。
+- 经 Home-Assistant-Matter-Hub (HAMH) 暴露到**中国大陆区米家不可行**（实测：大陆区米家 App 无 Matter 配对入口，见 `docs/` 第 15 节）；HAMH 官方支持的控制器为 Apple/Google/Alexa/SmartThings/Aqara Home。
+- 门锁不做远程开锁。
 - 单设备控制响应约 0.2s；空调类写入回读稳定约 2s（最终一致），客户端已串行化写入。
 
 ## 开发与测试

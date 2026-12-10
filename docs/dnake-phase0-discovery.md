@@ -144,3 +144,9 @@ LAN 侧 profile/state 响应**不含设备中文名**：网关 Web UI 对未命�
 - 任务结构（`readScene` 的 `linkage[]`）：scene1 全关 22 路（transTime 0–126s 步进 6s）、scene2 开 6 路（≤30s）、scene3 开 5 路（≤24s）、scene4 开 6 路（≤30s）、scene1000 禁用定时联动（单任务 AirCondition，enable=0）。
 - 实测（用户在场，选最短的 scene3）：快照全关状态下 `ctrlScene{sceneNo:3}` 经 route.cgi **0.1s 即返回 ok**（网关侧异步执行链接任务，无需 Web UI 信封的 httptimeout 字段）；约 3s 后轮询回读 5 路目标灯全部翻转为开，用户现场确认 5 路灯**同时亮起**——即链接任务的 `transTime` 错峰在本路径不生效，网关近乎即时执行全部任务。随后按快照逐路复原关，最终与快照一致、无其他灯变化。HA 场景实体激活路径同步验证通过。
 - 场景平台：按 `readScene` 清单建实体（排除 enable=0 的 1000），命名「场景 <sceneNo>」（LAN 无场景名）。HA 2026.12 场景基类为 `BaseScene`，服务调用 `_async_activate`，激活成功后 `_async_record_activation()` 记录时间戳。
+
+## 15. HAMH → 米家（大陆区）实测结论：走不通（2026-12-10 结案）
+
+- 部署：本机 HA 为 Docker Standalone（无 Supervisor），用 HAMH 官方 Docker 镜像以 host 网络运行（数据目录留存本机，容器已停用保留）。桥（仅暴露 1 路灯）启动正常：mDNS 可配对广播、5540/UDP 监听均确认无误，HAMH 侧无故障。
+- 失败点在控制器侧，实测事实：① Matter 首次配网必须手机与桥同局域网，**不能远程添加**；② 米家 App 通用扫码提示“无法识别二维码”（不解析 Matter 配对码）；③ **中国大陆区米家 App「添加设备」页没有 Matter 入口**（与公开渠道信息一致：该能力在国际版 App/非国区服务器才完整），故大陆区米家无法作 Matter 控制器配对第三方桥。内置中枢的路由器网关（蓝牙 Mesh 中枢）也未改变该结论，Wi-Fi 桥配对本就不需要 Thread 边界路由器，门槛在 App 区域策略。
+- 结论：`DNake → HA → HAMH → 大陆区米家` 路线在当前区域策略下不可行，结案。HAMH 官方支持的控制器为 Apple Home / Google Home / Alexa / SmartThings / Aqara Home；若日后引入这些生态中的控制器，同一局域网下按 HAMH 桥配对流程即可（容器保留配置可直接重启复用）。
