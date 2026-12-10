@@ -1,0 +1,127 @@
+# Phase 0 实测发现（示例部署网关）
+
+> 时间：2026-12-09。方法：只读探测（GET 与查询类 route 请求），未下发控制命令。
+> 原始脱敏转储仅存于本地测试目录（不入库）：iot.info / readAllDevState / readProfile / readScene 等 JSON 与 Web UI 源码。所有口令与 `gwIotSecret` 不进入本文档。
+
+## 1. 网关身份与端口拓扑
+
+| 端口 | 服务 | 说明 |
+|---|---|---|
+| 80 | mini_httpd 对讲界面 | 标题 Smart Home And Intercom System，系统版本 2.0.0 20230314[907]；`/smart/*.info`、`/route.cgi` 均 404 |
+| **8080** | **智能家居网关服务（newgw）** | Vue Web UI + API：`/smart/iot.info`、`/route.cgi?api=...`，Basic Auth（默认口令可用，无口令/错口令 401） |
+| 1883 | MQTT | 网关本地 broker（LocalMqttLink 通道） |
+| 9900 | Telnet | 固件维护口（未使用） |
+
+- SDK 版本 `Z-GT-S01_V3.0.7_20250806`，Zigbee 协调器 `MG21-D_V3.2.2`（Silicon Labs）。
+- 云 MQTT 实例与 APK 内置一致（`iot-06z00ipitit8kgb.mqtt.iothub.aliyuncs.com:1883`）。
+- `iot.info` 返回 `devIotName(a_…)`、`gwIotName(g_…)`、`udid`、固件版本、`accountList=[a_…, d_…, a_builder]`。其中 `d_…` 为中央面板类账号。
+
+## 2. 与社区集成的协议差异（本固件实测，重要）
+
+| 项 | 社区 ha_dnake_home | 本网关实测 | 本项目取舍 |
+|---|---|---|---|
+| API 端口 | 80（默认） | **8080**（80 是对讲界面） | 配置项增加 port，默认 8080 |
+| 设备表 | `GET /smart/speDev.info` 返回 `dl[{na,nm,ch,ty}]` | **404 不存在**；设备定义走 `readDev{fields:"profile",scope:"all"}` 返回 `devList[]` 物理设备 + `chList[]` | 用 profile 接口；无中文名（见第 4 节命名） |
+| 全量状态 | `action:"readAllDevState"` | **返回 `{"result":"no","errno":103}`**；正确姿势是 `action:"readDev", fields:"state", scope:"all", index:0`（返回 `devList[]` 含 `reports`，带 `pageNo/totalPage` 分页） | 采用网关原生写法；轮询需处理分页 |
+| 场景表 | 文档提 `/smart/speScene.info`，实现缺失 | 同样 404；正确姿势是 `action:"readScene", scope:"all"` 返回 `sceneList[]` | 采用 readScene |
+| 灯控制 | `cmd:"on"/"off"`（小写） | 网关自带 UI 与场景任务均为 `cmd:"On"/"Off"`（首字母大写） | 以网关方言为准，控制测试验证后定稿 |
+| 空调控制 | `cmd:"airCondition", oper:"setTemp/setMode/setFlow"` | 网关 UI 为 `cmd:"AirCondition"` 且 oper 名直填字段：`{airMode, temp, windSpeed, airSwing, airLoop, powerOn}`，温度为百分之一度原始值（如 2100=21.0℃） | 按 productId 分方言；本机两种空调（见第 3 节）均走网关方言验证 |
+| 地暖/新风 | `oper+param` 结构 | `cmd:"AirHeater"/"AirFresh"`，字段直填（`powerOn` 为 0/1 整数、`temp`、`windSpeed`） | 同上 |
+
+结论：**社区集成在本网关不能开箱直用**（端口、设备表、全量状态三处对不上）。这进一步确认了自研路线（协议层按网关原生 `readDev/readScene` + 方言可切换设计）的必要性；其类型表与命令词汇仍可参照。
+
+## 3. 实际设备清单（25 个物理设备 / 60 个端点）
+
+类型释义以网关自带 `devType.js` 为准（0x 前缀）。
+
+| devNo | 型号 | bus | 端点（devType） |
+|---|---|---|---|
+| 1 | HA-GTW-MG21-D（网关自身） | 2 Zigbee | 768 协调器 |
+| 3 | CAMCU_LGT_001 | 6 本地 | 256 灯 ×2 |
+| 4 | CAMCU_MUSIC_001 | 6 本地 | 3840 背景音乐 |
+| 5 | CAMCU_485_001 | 4 RS485 | 770 RS485 透传 |
+| 20 | HA-CBIOV2-MG21C | 2 | 1024 场景面板 ×4 |
+| 21/23/24/25/27/28/29/30/32 | HA-CBIOV2-MG21C（多路开关面板） | 2 | 256 灯为主（共 22 路），260 联控面板插在其中（21-3、26、31、49） |
+| 26/31/49 | HA-CBIOV2-MG21C | 2 | 260 联控面板 ×7 |
+| 33 | HA-PAT-MG21A | 2 | 770 RS485 透传 |
+| 35 | AIR-CONDITIONER-RS485（Modbus 空调网关） | 4 | 1536 空调 ×5（productId 16640） |
+| 36/37/38/39 | 3IN1-LAFFEY-RS485（三合一温控面板） | 4 | 每台：2048 地暖(productId 17157) + 1537 空调面板(productId 17408) + 1793 新风面板(productId 17665) |
+| 40 | IAS-ZONE-RS485（安防区） | 4 | 3335 紧急按钮 + 3329 燃气探测器（均 `defenceOnOff=1` 布防中，`alarmTime=0`） |
+| 41 | HA-CBIOV2-MG21C | 2 | 1792 新风面板 |
+
+状态量纲实测：空调/地暖 `temp`、`tempIndoor` 为百分之一度（2100→21.0℃）；`windSpeed` 原始值含 5（自动档嫌疑，UI 列表仅 0/1/2，需控制测试定标）；`airMode` UI 定义 0自动/1制热/2制冷/3送风/4干，现网样本全为 3（送风），与 profile 的 `reportsProfiles.airMode[3,4,7,8]` 不一致，须以控制测试回读定标。灯光 256 共 24 路，23 关 1 开。测试部署当前无窗帘/插座计量/独立温湿度/门磁/人体传感器在网（固件类型表支持，属未安装）。
+
+场景（`readScene scope=all`）：sceneNo 1–4 为灯光场景（任务为多路灯 On/Off，含 `transTime` 错峰 6s 步进），sceneNo 1000 为定时联动（已禁用）。场景名不在 LAN 响应内（见第 4 节）。
+
+## 4. 命名问题
+
+LAN 侧 profile/state 响应**不含设备中文名**：网关 Web UI 对未命名设备用「类型名-设备号-通道号」兜底（`devType.js` 类型名 + `devNo-devCh`）。App 显示的名来自云端配置。本项目的默认命名策略：按此规则生成可辨识名（如 `灯光-23-1`、`空调 35-3`），用户可在 HA 内改名；场景名用 `场景 1…4`，后续如接云可回填。**不虚构名称。**
+
+## 5. 待控制测试定标的项（需用户在场确认后执行）
+
+1. 灯：`cmd=On/Off`（网关方言）对 256 型是否受理、回读 `state` 是否翻转（选 1 路当前关的灯开→关）。
+2. 空调（dev35ch3，现关机，设温 25.0℃）：网关方言 `{cmd:"AirCondition", temp:2400}` 改温后回读；再试 `airMode` 设 2（制冷）回读原始值定标；风速档位回读。
+3. 地暖/新风：取一台面板，如 dev36 ch1/ch3，设定温度/风速后回读（保持关机状态下改参数）。
+4. 场景：触发 sceneNo 2（开灯场景）观察多路灯响应（耗时约 30s 级错峰），再触发 sceneNo 1 复原（关灯场景）——顺序与效果对其时段灯光有可见影响，须用户确认时机。
+5. 确认后把方言结论写回 `const.py` 的类型表（按 productId 分支），再进 Phase 1 编码。
+
+## 6. 灯光控制测试结果（2026-12-09，已执行，1 路：dev23 ch1，256 型）
+
+| 步骤 | 请求 | 结果 |
+|---|---|---|
+| 回读初始 | `readDev{devNo:23,devCh:1,devType:256}` | `result:ok`，`reports.state=0`，耗时 ~182ms |
+| 开灯（网关方言） | `ctrlDev{cmd:"On"}` | `result:ok`，~270ms |
+| 回读 | 同上 | `state=1`（翻转确认） |
+| 关灯（网关方言） | `ctrlDev{cmd:"Off"}` | `result:ok`，~194ms；回读 `state=0`（已复原） |
+| 开灯（社区小写方言） | `ctrlDev{cmd:"on"}` | **`result:"no", errno:103`**，状态未变（保持 0） |
+
+结论：本固件只受理网关原生方言 `On/Off`（首字母大写）；社区集成的 `on/off` 小写方言在本机不可用。单设备读响应 ~75–182ms，控制响应 ~194–270ms，轮询/控制延迟无问题。灯的方言定标完成；空调/地暖/新风/场景仍待定标（见第 5 节清单）。
+
+## 7. 空调控制测试结果（2026-12-09，dev35 ch3，1536 型 Modbus 空调，全程关机，结束已复原）
+
+初始：`powerOn=0, airMode=3, temp=2500(25.0℃), tempIndoor=2000(20.0℃), windSpeed=1`。
+
+| 测试 | 请求 | 结果 |
+|---|---|---|
+| 设温（原生字段） | `{cmd:"AirCondition", temp:2400}` | ok，回读 temp=2400 ✓；恢复 2500 后回读终值 2500 ✓（百分之一度量纲确认） |
+| 风速（原生字段） | `{cmd:"AirCondition", windSpeed:3}` | ok，回读 3 ✓，恢复 1 ✓ |
+| 模式 2（Web UI 列表值） | `{cmd:"AirCondition", airMode:2}` | **`result:"no", errno:103`**，未生效 |
+| 模式 4/7/8（逐个，关机下） | `airMode:4` / `7` / `8` | 均 ok，回读稳定在设定值；`{3,4,7,8}` 为该 productId 可写集合（与 profile `reportsProfiles.airMode` 一致） |
+| 社区方言 | `{cmd:"airCondition", oper:"setTemp", param:23}` | `errno:103` 拒绝 |
+| 原生 cmd + oper 形式 | `{cmd:"AirCondition", oper:"setTemp", param:2300}` | `errno:103` 拒绝 |
+
+写入时序：单条写入约 2 秒内回读稳定；快速连发会因网关队列延迟出现回读滞后（曾出现设定值被后一条覆盖的假象）。客户端须串行化写操作并以回读（最终一致）为准，轮询间隔 5–10s 足以覆盖。
+
+**未定标**：`airMode` 原始值 {3,4,7,8} 对应 制冷/制热/送风/除湿 的语义（Web UI 通用列表 0自动/1热/2冷/3送风/4干 与该 productId 的值域不符，2 被拒即证明不可直接套用）；云端 `deviceTypeList` 目录需登录令牌（未登录返回 Login expired），关机改参数无法定标语义。须在用户在场时开机实测（选未占用房间，逐模式开机观察回读/体感）或登录云拉目录后定标。实现上先按原始值透传枚举、UI 标签待定标后命名。
+
+## 8. 对实现方案的修正摘要（已同步至 dnake-ha-implementation-plan.md 附录）
+
+- 端口可配，默认 8080；bridge/HA 主机与网关同网段直连。
+- 设备表/状态/场景一律走 route 信封的 `readDev(profile/state)` 与 `readScene`，分页处理；弃 `/smart/speDev.info` 与 `readAllDevState` 动作名（保留对后者的兼容探测：若回 `errno:103` 自动切原生写法——实际上本机直接用原生）。
+- 命令方言按网关 UI 口径（cmd 首字母大写系 + oper 字段直填 + centi 量纲），社区版 oper/param 方言仅作另一 productId 分支的候选，不作默认。
+- 实体命名采用类型+编号兜底，用户改名；场景名同理。
+
+## 9. Phase 1 实施状态（2026-12-09）
+
+自研集成已落盘 `custom_components/dnake/`（domain `dnake`）：`gateway.py` 协议层（原生 `readDev/readScene` 分页、字段直填控制、全路由串行化）、`coordinator.py`、`config_flow.py`（建流实测 + Reauth + Options）、平台 light/cover/climate/fan/switch/sensor（Phase 2 的 binary_sensor/scene 未包含）。
+
+验证结果：
+- 语法检查通过；协议层单元测试 6 例通过（`tests/test_gateway.py`，含分页、大小写方言、errno 拒绝、401）。
+- 真机冒烟（真实会话直连本网关）：`iot.info` 正常，配置端点 59、状态端点 60（状态多 1 个 770 透传通道，实体以配置为准）、场景 [1,2,3,4,1000]；经客户端 `turn_on/turn_off` 对 dev23-1 的开/关闭环回读正常并已复原关。
+- 预计在 HA 生成实体：灯 24、空调 9、地暖 4、新风 5（通道计量），共 42；面板按键/协调器/透传/场景选择器与未定标类型在 Phase 2 处理。
+- 未验证：HA 运行时实际加载（本机无 HA 环境，需在你的 HA 实例上复制安装后确认）；`airMode` 语义与 `windSpeed=5` 档位语义待开机定标。
+
+## 10. HA 实际加载验证（2026-12-10，本机 Docker）
+
+- 环境：Docker，`homeassistant/home-assistant:2026.12.1`，host 网络（网关与 HA 同网段直连，用户部署路径因人而异）。
+- 安装方式：`custom_components/dnake/` 复制入配置目录；配置条目以备份原存储后写入条目（等价 UI 添加：host=<gateway-ip>、port=8080、scan_interval=10，unique_id 为网关 gwIotName）。
+- 结果：重启后无 dnake 报错，生成实体 **42**（light 24、climate 13、fan 5），设备登记 17（网关 1 + 物理设备 16，子设备经 `via_device_id` 挂靠网关）。
+- 2026.12 弃用接口已修复：climate 改 `native_*` 属性、传感器密度单位、设备挂靠改 `via_device_id`；复验后仅剩通用的“自定义集成未测试”提醒。
+- 小米中枢 <hub-ip>:8086 经只读探测为“米家自动化极客版”控制台静态前端（miot-spec 模板/自动化编辑系），前端包内未见 Matter 入网/配对逻辑；与 HA 集成无关，下一步骤仍为 HAMH 桥对米家的解耦实测（虚拟灯 Bridge/Server 两种模式）。
+
+## 11. 云端中文名同步（2026-12-10 已实现，待用户在 HA 内填云账号激活）
+
+- 背景确认：LAN 侧无设备中文名（profile/`smart_virdev.conf`/`fields` 各视图均无，详见第 9 节排查结论与本轮复核）；中文名只存在于小狄云账号的 `listDevice`（DeviceBean.devName，含 `gatewayDeviceInfo{devNo,devCh}` 可与 LAN 端点精确对位）。
+- 实现：新增 `cloud.py`——OAuth `password_app` 登录（STANDARD 变体 client_id=`smarthome_android`）+ `{"cipher":AES/ECB/Base64}` 请求体（口令取自 APK AES_KEY）+ `listUserHouse`/`listDevice`，按 gatewayDeviceInfo → extraJson(devNo/devCh) → ieeeAddr+devUid尾号 三级策略映射名字；配置流与选项流新增可选云账号字段，凭据变化自动重载条目，失败只降级编号名并写诊断状态（不记口令/令牌）。
+- 验证：云单测 6 例通过（登录表单、AES 往返、三种映射策略、拒绝分支）；以假账号打真实云登录返回 `code=21325 用户名或密码错误`，证明客户端凭证与端点正确。
+- 上线验收（2026-12-10）：用户在 HA 选项页填入云凭据后，协调器同步映射 57 个中文名（云设备 58 个，1 个协调器通道未映射），实体名已全部更新为云端中文名（灯光/空调类示例名同步成功；测试端点 dev30-3 的云名为“过道灯”）。期间修复两个真实 bug：选项流 `self._config_entry` 在 HA 2026.12 改名导致 500；云凭据变更监听与已更新 options 自比导致不重载（改为与启动快照对比）。

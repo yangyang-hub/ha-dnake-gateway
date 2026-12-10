@@ -1,0 +1,5 @@
+{
+  "name": "DNake LAN Gateway",
+  "content_integration": true,
+  "homeassistant": "2026.12.0"
+}

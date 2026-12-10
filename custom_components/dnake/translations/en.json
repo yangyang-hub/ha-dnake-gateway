@@ -1,0 +1,50 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect DNake gateway",
+        "data": {
+          "host": "Gateway IP",
+          "port": "Port",
+          "username": "Username",
+          "password": "Password",
+          "scan_interval": "State polling interval (seconds)",
+          "cloud_username": "DNake cloud account (optional)",
+          "cloud_password": "DNake cloud password (optional)"
+        },
+        "data_description": {
+          "host": "LAN IP of the smart-home gateway (API port defaults to 8080)",
+          "scan_interval": "Full-state polling interval, recommended 10s, min 5s",
+          "cloud_username": "Sync Chinese device names from Dnake cloud; leave blank for LAN names only. Stored locally in HA."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate DNake gateway",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect to the gateway; check IP/port and that HA is on the same LAN",
+      "invalid_auth": "Incorrect username or password",
+      "cloud_invalid_auth": "Incorrect Dnake cloud account or password (leave blank to skip cloud sync)"
+    },
+    "abort": {
+      "already_configured": "This gateway is already configured"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "DNake options",
+        "data": {
+          "scan_interval": "State polling interval (seconds)",
+          "cloud_username": "DNake cloud account (optional)",
+          "cloud_password": "DNake cloud password (optional)"
+        }
+      }
+    }
+  }
+}

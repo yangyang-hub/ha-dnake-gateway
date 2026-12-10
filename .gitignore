@@ -1,0 +1,30 @@
+# 本地产物与敏感文件禁止入库
+*.apk
+Y29t*
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Home Assistant 本地运行数据（凭据/注册表绝不入库）
+.storage/
+config/
+configuration.yaml
+home-assistant.log
+*.log
+
+# 本地调试转储
+/tmp/
+dump/
+dumps/
+*.json.bak*
+
+# 编辑器与系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

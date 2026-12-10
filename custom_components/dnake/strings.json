@@ -1,0 +1,50 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "连接 DNake 网关",
+        "data": {
+          "host": "网关 IP",
+          "port": "端口",
+          "username": "用户名",
+          "password": "密码",
+          "scan_interval": "状态轮询间隔（秒）",
+          "cloud_username": "小狄云账号（可选）",
+          "cloud_password": "小狄云密码（可选）"
+        },
+        "data_description": {
+          "host": "智能家居网关的局域网 IP（API 端口默认 8080）",
+          "scan_interval": "全量状态轮询间隔，建议 10 秒，最小 5 秒",
+          "cloud_username": "填写后从小狄云同步中文设备名；留空则只用编号名。密码只保存在本机 HA 中。"
+        }
+      },
+      "reauth_confirm": {
+        "title": "重新认证 DNake 网关",
+        "data": {
+          "username": "用户名",
+          "password": "密码"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "无法连接网关，请确认 IP/端口且 HA 与网关同网段",
+      "invalid_auth": "用户名或密码不正确",
+      "cloud_invalid_auth": "小狄云账号或密码不正确（留空可跳过云同步）"
+    },
+    "abort": {
+      "already_configured": "该网关已添加"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "DNake 选项",
+        "data": {
+          "scan_interval": "状态轮询间隔（秒）",
+          "cloud_username": "小狄云账号（可选）",
+          "cloud_password": "小狄云密码（可选）"
+        }
+      }
+    }
+  }
+}
