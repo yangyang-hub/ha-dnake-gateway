@@ -1,6 +1,7 @@
 # Phase 0 实测发现（示例部署网关）
 
-> 时间：2026-12-09。方法：只读探测（GET 与查询类 route 请求），未下发控制命令。
+> 时间：2026-12-09 起按时间顺序记录（各节标题自带日期）。初始探测（第 1–4 节）为只读
+> （GET 与查询类 route 请求，未下发控制命令）；其后的控制测试均在用户在场确认下执行并已复原。
 > 原始脱敏转储仅存于本地测试目录（不入库）：iot.info / readAllDevState / readProfile / readScene 等 JSON 与 Web UI 源码。所有口令与 `gwIotSecret` 不进入本文档。
 
 ## 1. 网关身份与端口拓扑
@@ -57,7 +58,7 @@
 
 LAN 侧 profile/state 响应**不含设备中文名**：网关 Web UI 对未命名设备用「类型名-设备号-通道号」兜底（`devType.js` 类型名 + `devNo-devCh`）。App 显示的名来自云端配置。本项目的默认命名策略：按此规则生成可辨识名（如 `灯光-23-1`、`空调 35-3`），用户可在 HA 内改名；场景名用 `场景 1…4`，后续如接云可回填。**不虚构名称。**
 
-## 5. 待控制测试定标的项（需用户在场确认后执行）
+## 5. 待控制测试定标的项（需用户在场确认后执行；结果见第 6/7/12/14 节）
 
 1. 灯：`cmd=On/Off`（网关方言）对 256 型是否受理、回读 `state` 是否翻转（选 1 路当前关的灯开→关）。
 2. 空调（dev35ch3，现关机，设温 25.0℃）：网关方言 `{cmd:"AirCondition", temp:2400}` 改温后回读；再试 `airMode` 设 2（制冷）回读原始值定标；风速档位回读。
@@ -103,7 +104,7 @@ LAN 侧 profile/state 响应**不含设备中文名**：网关 Web UI 对未命�
 
 ## 9. Phase 1 实施状态（2026-12-09）
 
-自研集成已落盘 `custom_components/dnake/`（domain `dnake`）：`gateway.py` 协议层（原生 `readDev/readScene` 分页、字段直填控制、全路由串行化）、`coordinator.py`、`config_flow.py`（建流实测 + Reauth + Options）、平台 light/cover/climate/fan/switch/sensor（Phase 2 的 binary_sensor/scene 未包含）。
+自研集成已落盘 `custom_components/dnake/`（domain `dnake`）：`gateway.py` 协议层（原生 `readDev/readScene` 分页、字段直填控制、全路由串行化）、`coordinator.py`、`config_flow.py`（建流实测 + Reauth + Options）、平台 light/cover/climate/fan/switch/sensor（本节时点 Phase 2 的 binary_sensor/scene 未包含，后续见第 10/13/14 节补齐）。
 
 验证结果：
 - 语法检查通过；协议层单元测试 6 例通过（`tests/test_gateway.py`，含分页、大小写方言、errno 拒绝、401）。
@@ -117,11 +118,11 @@ LAN 侧 profile/state 响应**不含设备中文名**：网关 Web UI 对未命�
 - 安装方式：`custom_components/dnake/` 复制入配置目录；配置条目以备份原存储后写入条目（等价 UI 添加：host=<gateway-ip>、port=8080、scan_interval=10，unique_id 为网关 gwIotName）。
 - 结果：重启后无 dnake 报错，生成实体 **42**（light 24、climate 13、fan 5），设备登记 17（网关 1 + 物理设备 16，子设备经 `via_device_id` 挂靠网关）。
 - 2026.12 弃用接口已修复：climate 改 `native_*` 属性、传感器密度单位、设备挂靠改 `via_device_id`；复验后仅剩通用的“自定义集成未测试”提醒。
-- 小米中枢 <hub-ip>:8086 经只读探测为“米家自动化极客版”控制台静态前端（miot-spec 模板/自动化编辑系），前端包内未见 Matter 入网/配对逻辑；与 HA 集成无关，下一步骤仍为 HAMH 桥对米家的解耦实测（虚拟灯 Bridge/Server 两种模式）。
+- 小米中枢 <hub-ip>:8086 经只读探测为“米家自动化极客版”控制台静态前端（miot-spec 模板/自动化编辑系），前端包内未见 Matter 入网/配对逻辑；与 HA 集成无关。HAMH 桥后续实测已结案（见第 15 节）。
 
-## 11. 云端中文名同步（2026-12-10 已实现，待用户在 HA 内填云账号激活）
+## 11. 云端中文名同步（2026-12-10 已实现并激活）
 
-- 背景确认：LAN 侧无设备中文名（profile/`smart_virdev.conf`/`fields` 各视图均无，详见第 9 节排查结论与本轮复核）；中文名只存在于小狄云账号的 `listDevice`（DeviceBean.devName，含 `gatewayDeviceInfo{devNo,devCh}` 可与 LAN 端点精确对位）。
+- 背景确认：LAN 侧无设备中文名（profile/`smart_virdev.conf`/`fields` 各视图均无，详见第 4 节排查结论与本轮复核）；中文名只存在于小狄云账号的 `listDevice`（DeviceBean.devName，含 `gatewayDeviceInfo{devNo,devCh}` 可与 LAN 端点精确对位）。
 - 实现：新增 `cloud.py`——OAuth `password_app` 登录（STANDARD 变体 client_id=`smarthome_android`）+ `{"cipher":AES/ECB/Base64}` 请求体（口令取自 APK AES_KEY）+ `listUserHouse`/`listDevice`，按 gatewayDeviceInfo → extraJson(devNo/devCh) → ieeeAddr+devUid尾号 三级策略映射名字；配置流与选项流新增可选云账号字段，凭据变化自动重载条目，失败只降级编号名并写诊断状态（不记口令/令牌）。
 - 验证：云单测 6 例通过（登录表单、AES 往返、三种映射策略、拒绝分支）；以假账号打真实云登录返回 `code=21325 用户名或密码错误`，证明客户端凭证与端点正确。
 - 上线验收（2026-12-10）：用户在 HA 选项页填入云凭据后，协调器同步映射 57 个中文名（云设备 58 个，1 个协调器通道未映射），实体名已全部更新为云端中文名（灯光/空调类示例名同步成功；测试端点 dev30-3 的云名为“过道灯”）。期间修复两个真实 bug：选项流 `self._config_entry` 在 HA 2026.12 改名导致 500；云凭据变更监听与已更新 options 自比导致不重载（改为与启动快照对比）。
@@ -137,7 +138,7 @@ LAN 侧 profile/state 响应**不含设备中文名**：网关 Web UI 对未命�
 - 二值传感器（只读）：盘点确认当前装机未被支持的端点只有 IAS-ZONE-RS485 的两路——0x0D07 紧急按钮、0x0D01 燃气探测器，reports 为 `{alive, alarmTime, defenceTime, defenceOnOff}`。网关 Web UI（DEF.js）以 `defenceOnOff` 为“状态”（布防开关，cmd DefenceOn/Off），但布防中不等于报警中；本集成取 `alarmTime != 0` 为报警信号，`defenceOnOff/defenceTime/alarmTime/alive` 作属性展示，且**不提供布防/撤防控制**。`alarmTime` 语义未经触发实验定标（不做燃气/紧急按钮的真实触发测试），若报警后不自动归零，需在实体属性中观察后调整判定（时间戳窗口等）。
 - 通用二值类型（装机后自动生效）：0x0C04 人体存在、0x0D02 人体红外、0x0D03 门磁、0x0D04 红外幕帘、0x0D05 水浸、0x0D06 烟感；无 alarmTime 时回退 state/powerOn 判定。
 - 空调 `airMode` 定标复核：登录云端后核查两条路径均无枚举语义——`deviceTypeList`（GET）只是添加设备菜单树，`listDevice` 的 AC 设备 reports/configs 只有字段名。`{3,4,7,8}` 语义仍须开机实测，保持 `mode_<raw>` 透传。
-- 场景：`ctrlScene` 仍未实测（触发含多路灯具错峰动作），须用户在场选当时段验证路由受理后再建 scene 平台。
+- 场景：本节时点 `ctrlScene` 仍未实测（触发含多路灯具错峰动作），须用户在场选当时段验证路由受理后再建 scene 平台（已于第 14 节完成实测与平台）。
 
 ## 14. 场景触发实测与 scene 平台（2026-12-10）
 

@@ -3,6 +3,12 @@
 > 目标链路：狄耐克网关/子设备 →（自研 HA 集成）→ Home Assistant →（Matter 桥）→ 米家 App
 > 依据：APK 静态分析（见 `dnake-ha-feasibility-analysis.md`）、社区集成 `YangLang116/ha_dnake_home` 源码与协议文档、HA 官方 Matter 文档、Home-Assistant-Matter-Hub（HAMH，RiDDiX 维护，Apache-2.0）。
 > 原则：**协议事实可借鉴，代码不复制**。社区集成无 LICENSE（默认保留所有权利），其 endpoint/字段/类型表属于协议事实，照此自研；代码结构（单例、同步 requests、轮询分发）不沿用，全部按 HA 现代写法重写，并补齐其缺失的 switch / binary_sensor / scene 等平台。调试期可本地使用其 Node CLI 抓网关清单，不随本项目分发。
+>
+> **状态：实施前方案（历史）。** 正文为编码前设计稿：§2 的接口/方言与 §3.3/§3.5 的
+> 轮询/控制写法已被 Phase 0 实测修正（见附录 B 与 `dnake-phase0-discovery.md`）；
+> 标题与 §6 的「HA → Matter 桥 → 米家」目标已于 2026-12-10 实测结案——大陆区米家
+> App 无 Matter 配对入口，该路线不可行（见 phase0 第 15 节），小爱语音改走官方
+> Xiaomi Home 虚拟事件链路（phase0 第 16 节）。§4 的 Phase 4 不再执行。
 
 ## 1. 总体架构
 
@@ -81,7 +87,7 @@ custom_components/dnake/
   gateway.py         # 纯协议层：GatewayClient（无 HA 依赖，可单测）
   coordinator.py     # DataUpdateCoordinator[(devType,devNo,devCh) -> 状态dict]
   entity.py          # DnakeEntity 基类：DeviceInfo(via_device=网关)、unique_id、available 联动 coordinator
-  models.py          # DeviceDef/SceneDef 数据类（nm/ch/ty/na → devNo/devCh/devType/name）
+  cloud.py           # 可选小狄云同步：中文设备名 + 房间划分（Zone）
   light.py  cover.py  climate.py  fan.py
   switch.py          # 新增（社区版缺失）
   binary_sensor.py   # 新增（社区版缺失）
@@ -206,7 +212,7 @@ HAOS/Supervisor 环境（HAMH 附加组件；纯 Docker 亦可，配置更繁）
 ## 8. 安全与合规
 - 仅家庭 LAN/VLAN 内使用明文 HTTP 网关接口；密码经 HA 配置入口保存，不写入仓库、不进日志、不进诊断包（诊断只出设备表与状态）。
 - 远程开锁不实现；门锁只读且不进 Matter 桥。
-- 协议为官方 App 同源接口的个人自用复刻；不分发社区集成代码，不含 APK 硬编码云凭证（云回退为保留设计、默认不启用）。
+- 协议为官方 App 同源接口的个人自用复刻；不分发社区集成代码。云同步客户端含 APK 硬编码的 OAuth 客户端凭证与 AES 口令（仅用于登录换取令牌，用户账号密码不落盘、不进日志，见 `cloud.py` 与 README 安全节）。
 - HAMH 为 Apache-2.0，可放心以附加组件方式使用其官方版本，不魔改分发。
 
 ## 附录：相对社区版的变更对照

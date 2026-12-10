@@ -1,5 +1,10 @@
 # 小狄管家 App 逆向集成 Home Assistant 可行性深度分析
 
+> **状态：实施前的历史分析（2026-12-09 静态分析）。** 路线 A（LAN 网关 HTTP）已按
+> `dnake-phase0-discovery.md` 实测落地，文中第 7/8 节的实施建议、接口/方言假设已被
+> Phase 0 实测与 `dnake-ha-implementation-plan.md` 附录 B 取代，勿直接按其执行；
+> 本文件保留作 APK 静态证据与云协议还原的依据（如 OAuth/AES、TLS、ApiService 清单）。
+
 > 样本：小狄管家 `com.dnake.cloud.ihome` v2.0.10.260610（versionCode 1020）
 > SHA256：`1e690d9c613c6e13318f27e64c9b022c1f80dc0dea4d66778cea7a537c5c39b6`（与同目录旧方案记录一致）
 > 方法：APK 静态分析（apktool 2.7.0 解包 smali + dex 字符串/Retrofit 注解全量导出）。
@@ -17,7 +22,7 @@
 
 关键判断：设备控制与场景触发**从来不是 HTTP 接口**，而是一套传输无关的 JSON 指令协议
 （`ctrlDev` / `ctrlScene`），同一份报文可走云 MQTT、局域网 MQTT/UDP/TCP、或网关 HTTP `route.cgi`。
-旧方案 `dnake-bridge-plan.md` 第 3 节「HTTP 轮询 `updateDevice` 做控制、场景执行入口抓包确认」的假设不成立（详见第 9 节纠正清单）。
+早期桥接方案（已删除，见 git 历史）第 3 节「HTTP 轮询 `updateDevice` 做控制、场景执行入口抓包确认」的假设不成立（详见第 9 节纠正清单）。
 
 ## 1. 样本基线
 
@@ -61,7 +66,7 @@
 ### 3.4 接口分组（与 HA 的相关性）
 | 分组 | 关键端点 | HA 用途 |
 |---|---|---|
-| 房屋/成员 | `listUserHouse`、`houseInfo`、`addRelation`（邀请成员） | 专用桥接账号、houseId |
+| 房屋/成员 | `listUserHouse`、`houseInfo`、`addRelation`（邀请成员） | houseId；`houseInfo` 现用于拉取房间划分（Floor/Zone，见 phase0 第 17 节） |
 | 设备配置 | `listDevice`/`listRealDevice`、`modifyDevice`/`batchModifyDevice`、子设备增删 | 设备清单（逻辑设备 DeviceBean 与真实拓扑 RealDeviceBean 两层） |
 | 网关 | `findUserGateway`、`bindGateway`、`gatewayBoundInfo` | 网关清单与三元组 |
 | 设备登录 | `deviceLogin{houseId, sn}` → `IotConfigBean` | 下发 App 与网关双三元组（见第 4 节） |
@@ -162,7 +167,7 @@ App 自身即调用局域网网关 HTTP（如 `TemplateManageViewModel` 拼 `{ga
 | 门锁 | `sensor`(lockState) + 事件（开锁记录） | 只读 |
 | 告警未读 | `sensor` | 云 alarm countUnread（可选二期） |
 
-## 9. 对旧方案（dnake-bridge-plan.md）的纠正清单
+## 9. 对早期桥接方案的纠正清单（该方案已删除，保留本节作纠正依据）
 
 1. ❌「基址 `/tums/v1|v2`」→ ✅ `home.dnake.com` + `smarthome/...` 路径；`/tums/*` 是 TP-Link 云。
 2. ❌「场景触发 API 重放 / updateDevice 做单设备控制」→ ✅ 云 API 无执行/控制端点；控制走 IoT JSON 协议（ctrlDev/ctrlScene）经 MQTT/UDP/TCP/route.cgi。

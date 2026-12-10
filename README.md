@@ -30,11 +30,10 @@ with optional cloud device-name sync and optional Xiaomi (小爱) voice control 
 
 | 文档 | 内容 |
 |---|---|
-| [`docs/dnake-ha-setup-guide.md`](docs/dnake-ha-setup-guide.md) | 安装、配置、验证、云名同步与小爱语音链路的操作指南（含自动化模板） |
-| [`docs/dnake-phase0-discovery.md`](docs/dnake-phase0-discovery.md) | 网关端口拓扑、与社区集成的协议差异、灯/空调控制定标、HA 加载与云同步验收、二值传感器与场景实测、HAMH 结案与虚拟事件语音链路 |
-| [`docs/dnake-ha-feasibility-analysis.md`](docs/dnake-ha-feasibility-analysis.md) | App 静态分析与云端 API 可行性结论 |
+| [`docs/dnake-ha-setup-guide.md`](docs/dnake-ha-setup-guide.md) | 安装、配置、验证、云名/房间同步与小爱语音链路的操作指南（含自动化模板） |
+| [`docs/dnake-phase0-discovery.md`](docs/dnake-phase0-discovery.md) | 网关端口拓扑、与社区集成的协议差异、灯/空调控制定标、HA 加载与云同步验收、二值传感器与场景实测、HAMH 结案、虚拟事件语音链路与云房间同步 |
+| [`docs/dnake-ha-feasibility-analysis.md`](docs/dnake-ha-feasibility-analysis.md) | App 静态分析与云端 API 可行性结论（实施前历史分析，细节以 phase0 为准） |
 | [`docs/dnake-ha-implementation-plan.md`](docs/dnake-ha-implementation-plan.md) | 集成架构、实体映射与分阶段计划（含 Phase 0 修正附录） |
-| [`docs/dnake-bridge-plan.md`](docs/dnake-bridge-plan.md) | 早期桥接方案（已被上述结论取代，仅存档） |
 
 ## 安装
 
