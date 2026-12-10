@@ -22,6 +22,7 @@ Home Assistant 的自研自定义集成。协议与命令方言来自对网关�
 
 | 文档 | 内容 |
 |---|---|
+| [`docs/dnake-ha-setup-guide.md`](docs/dnake-ha-setup-guide.md) | 安装、配置、验证、云名同步与小爱语音链路的操作指南（含自动化模板） |
 | [`docs/dnake-phase0-discovery.md`](docs/dnake-phase0-discovery.md) | 网关端口拓扑、与社区集成的协议差异、灯/空调控制定标、HA 加载与云同步验收 |
 | [`docs/dnake-ha-feasibility-analysis.md`](docs/dnake-ha-feasibility-analysis.md) | App 静态分析与云端 API 可行性结论 |
 | [`docs/dnake-ha-implementation-plan.md`](docs/dnake-ha-implementation-plan.md) | 集成架构、实体映射与分阶段计划（含 Phase 0 修正附录） |
@@ -42,6 +43,16 @@ HACS 上架不在本仓库维护范围内。
 
 > 已在 `home-assistant:2026.12.1` 实测加载。代码使用了较新的 HA 实体 API
 > （climate `native_*` 属性、`via_device_id` 等），旧版 HA 可能需要回退适配。
+
+完整流程（配置字段、验证清单、故障速查、可选小爱语音链路）见
+[`docs/dnake-ha-setup-guide.md`](docs/dnake-ha-setup-guide.md)。
+
+### AI Agent 辅助安装（Skill）
+
+仓库附带一份可复用的 Agent Skill：[`skills/dnake-ha-setup/SKILL.md`](skills/dnake-ha-setup/SKILL.md)。
+把该目录复制到你所用 AI Agent 的技能目录（例如 OpenCode 的 `skills/dnake-ha-setup/`），
+或直接把 SKILL.md 内容交给 Agent，即可让它按统一流程带你完成安装、配置、验证与可选的语音链路。
+Skill 内置安全红线：凭据一律由你在 HA 界面亲自输入，Agent 不收集、不落盘、不回显。
 
 ## 配置
 
