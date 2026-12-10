@@ -16,6 +16,7 @@ PLATFORMS: list[Platform] = [
     Platform.FAN,
     Platform.SWITCH,
     Platform.SENSOR,
+    Platform.BINARY_SENSOR,
 ]
 
 DEFAULT_PORT = 8080
@@ -75,6 +76,9 @@ HEATER_TYPES = {0x0800}
 FRESH_AIR_TYPES = {0x0700, 0x0701}
 SWITCH_TYPES = {0x0900, 0x0A00, 0x0A01}
 AIR_BOX_TYPES = {0x4904}                # 18692 空气盒子（社区协议口径：temp/humi 为百分之一量纲）
+# 报警/感知型二值通道（只读）。实测装机：0x0D01 燃气、0x0D07 紧急按钮（IAS-ZONE-RS485）；
+# 其余为类型表已定义、装机后自动生效。声光报警器 0x0B00 为执行器，不在此列。
+BINARY_SENSOR_TYPES = {0x0C04, 0x0D01, 0x0D02, 0x0D03, 0x0D04, 0x0D05, 0x0D06, 0x0D07}
 
 # 不建实体的类型：网关自身协调器、485 透传模块、墙面场景面板、联控面板按键、无状态报告的背景音乐。
 # 其控制能力（场景面板按键等）不在 HA 呈现范围内，Phase 2 再按需处理。

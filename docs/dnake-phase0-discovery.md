@@ -131,3 +131,10 @@ LAN 侧 profile/state 响应**不含设备中文名**：网关 Web UI 对未命�
 - 现象：HA 内关灯（实物已熄灭）后，界面先显示关闭、随即弹回“开”，约 4–5 秒后才自行变回关。
 - 根因：网关 `reports` 是子设备上报后才更新的缓存，控制返回时缓存仍是旧值；灯实体控制后立即全量刷新，会读到旧值并以此定版。再叠加轮询间隔（10s）与协调器 debouncer cooldown（HA 默认 10s）的量化延迟，纠正被推迟数秒。命令方言与轮询本身无误（实物响应正常、网关回读随后即为新值、日志无刷新失败）。
 - 修法：灯/开关下发 On/Off 后，用 `GatewayClient.wait_for_state` 每 1s 单点回读等待缓存翻转（超时 15s），确认后合并单点状态直接推送界面；超时才走全量刷新兜底。已在真机验证不再弹回，单测覆盖翻转等待与超时返回。
+
+## 13. Phase 2 进展：安防区二值传感器与空调模式定标复核（2026-12-10）
+
+- 二值传感器（只读）：盘点确认当前装机未被支持的端点只有 IAS-ZONE-RS485 的两路——0x0D07 紧急按钮、0x0D01 燃气探测器，reports 为 `{alive, alarmTime, defenceTime, defenceOnOff}`。网关 Web UI（DEF.js）以 `defenceOnOff` 为“状态”（布防开关，cmd DefenceOn/Off），但布防中不等于报警中；本集成取 `alarmTime != 0` 为报警信号，`defenceOnOff/defenceTime/alarmTime/alive` 作属性展示，且**不提供布防/撤防控制**。`alarmTime` 语义未经触发实验定标（不做燃气/紧急按钮的真实触发测试），若报警后不自动归零，需在实体属性中观察后调整判定（时间戳窗口等）。
+- 通用二值类型（装机后自动生效）：0x0C04 人体存在、0x0D02 人体红外、0x0D03 门磁、0x0D04 红外幕帘、0x0D05 水浸、0x0D06 烟感；无 alarmTime 时回退 state/powerOn 判定。
+- 空调 `airMode` 定标复核：登录云端后核查两条路径均无枚举语义——`deviceTypeList`（GET）只是添加设备菜单树，`listDevice` 的 AC 设备 reports/configs 只有字段名。`{3,4,7,8}` 语义仍须开机实测，保持 `mode_<raw>` 透传。
+- 场景：`ctrlScene` 仍未实测（触发含多路灯具错峰动作），须用户在场选定时段验证路由受理后再建 scene 平台。

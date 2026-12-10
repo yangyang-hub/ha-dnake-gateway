@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant
 from .const import (
     AIRCONDITION_TYPES,
     AIR_BOX_TYPES,
+    BINARY_SENSOR_TYPES,
     COVER_TYPES,
     DOMAIN,
     FRESH_AIR_TYPES,
@@ -26,6 +27,7 @@ _SUPPORTED = (
     | FRESH_AIR_TYPES
     | SWITCH_TYPES
     | AIR_BOX_TYPES
+    | BINARY_SENSOR_TYPES
 )
 
 
