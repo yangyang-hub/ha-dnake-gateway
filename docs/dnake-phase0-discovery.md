@@ -142,5 +142,5 @@ LAN 侧 profile/state 响应**不含设备中文名**：网关 Web UI 对未命�
 ## 14. 场景触发实测与 scene 平台（2026-12-10）
 
 - 任务结构（`readScene` 的 `linkage[]`）：scene1 全关 22 路（transTime 0–126s 步进 6s）、scene2 开 6 路（≤30s）、scene3 开 5 路（≤24s）、scene4 开 6 路（≤30s）、scene1000 禁用定时联动（单任务 AirCondition，enable=0）。
-- 实测（用户在场，选最短的 scene3）：快照全关状态下 `ctrlScene{sceneNo:3}` 经 route.cgi **0.1s 即返回 ok**（网关侧异步执行链接任务，无需 Web UI 信封的 httptimeout 字段）；约 3s 后轮询回读 5 路目标灯全部翻转为开。随后按快照逐路复原关，最终与快照一致、无其他灯变化。
+- 实测（用户在场，选最短的 scene3）：快照全关状态下 `ctrlScene{sceneNo:3}` 经 route.cgi **0.1s 即返回 ok**（网关侧异步执行链接任务，无需 Web UI 信封的 httptimeout 字段）；约 3s 后轮询回读 5 路目标灯全部翻转为开，用户现场确认 5 路灯**同时亮起**——即链接任务的 `transTime` 错峰在本路径不生效，网关近乎即时执行全部任务。随后按快照逐路复原关，最终与快照一致、无其他灯变化。HA 场景实体激活路径同步验证通过。
 - 场景平台：按 `readScene` 清单建实体（排除 enable=0 的 1000），命名「场景 <sceneNo>」（LAN 无场景名）。HA 2026.12 场景基类为 `BaseScene`，服务调用 `_async_activate`，激活成功后 `_async_record_activation()` 记录时间戳。
