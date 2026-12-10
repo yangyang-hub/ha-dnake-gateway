@@ -23,6 +23,9 @@ dump/
 dumps/
 *.json.bak*
 
+# 本地 agent 指南（含本机部署约定，禁止提交）
+/AGENTS.md
+
 # 编辑器与系统
 .vscode/
 .idea/
